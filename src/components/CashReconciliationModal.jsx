@@ -6,7 +6,6 @@ import { useEmployeeReimbursements } from '../hooks/useEmployeeReimbursements';
 import { useEmployeeAdvances } from '../hooks/useEmployeeAdvances';
 import { useAuth } from '../hooks/useAuth';
 import { useUI } from '../contexts/UIContext';
-import { useCashReconciliation } from '../hooks/useCashReconciliation';
 import CashHistoryTab from './CashHistoryTab';
 
 function formatIQD(num) {
@@ -16,7 +15,6 @@ function formatIQD(num) {
 export default function CashReconciliationModal({ currentCalculatedCash = 0, currentCalculatedMastercard = 0, initialTab = 'reconcile', onClose, onReconciliationSaved }) {
   const { user } = useAuth();
   const { toast, confirm } = useUI();
-  const { reconciliations } = useCashReconciliation();
   const {
     pendingReimbursements,
     settledReimbursements,
@@ -36,7 +34,6 @@ export default function CashReconciliationModal({ currentCalculatedCash = 0, cur
   const [actualMastercardAmount, setActualMastercardAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
-  const [viewHistory, setViewHistory] = useState(false);
 
   // 2. Employee Advances Modal State
   const [showGiveAdvanceModal, setShowGiveAdvanceModal] = useState(false);
@@ -473,44 +470,6 @@ export default function CashReconciliationModal({ currentCalculatedCash = 0, cur
                 </div>
 
               </form>
-
-              {/* History Section Toggle */}
-              {(() => {
-                const visibleReconciliations = (reconciliations || []).filter((r) => !r.hidden);
-                return (
-                  <div className="pt-4 border-t border-slate-200">
-                    <button
-                      type="button"
-                      onClick={() => setViewHistory(!viewHistory)}
-                      className="text-xs font-bold text-indigo-700 hover:text-indigo-900 flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>{viewHistory ? '▼ إخفاء سجل التسويات السابقة' : '◀ عرض سجل التسويات المالية السابقة (' + visibleReconciliations.length + ')'}</span>
-                    </button>
-
-                    {viewHistory && (
-                      <div className="mt-3 bg-slate-50 border border-slate-200 rounded-xl p-3 max-h-48 overflow-y-auto">
-                        {visibleReconciliations.length === 0 ? (
-                          <p className="text-xs text-slate-400 text-center py-4">لا توجد تسويات سابقة مسجلة</p>
-                        ) : (
-                          <div className="divide-y divide-slate-200 text-xs">
-                            {visibleReconciliations.map((rec) => (
-                              <div key={rec.id} className="py-2 flex items-center justify-between">
-                                <div>
-                                  <span className="font-bold text-slate-900 font-mono">{formatIQD(rec.actualCashAmount)} د.ع</span>
-                                  <span className="text-slate-500 text-[11px] mr-2">({rec.notes || 'تسوية'})</span>
-                                </div>
-                                <div className="text-left font-mono text-slate-400 text-[11px]">
-                                  <span>{rec.createdAt ? new Date(rec.createdAt).toLocaleDateString('ar-IQ') : rec.date}</span>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
             </div>
           )}
 

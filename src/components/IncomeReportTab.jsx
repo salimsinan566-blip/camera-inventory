@@ -161,17 +161,24 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
     return filteredSales.reduce((sum, s) => sum + Number(s.total || 0), 0);
   }, [filteredSales]);
 
+  const isMastercardSale = (s) => {
+    if (!s) return false;
+    if (s.invoiceType === 'mastercard' || s.invoiceType === 'card') return true;
+    const pm = String(s.paymentMethod || '').toLowerCase();
+    return pm === 'mastercard' || pm === 'card' || pm.includes('ماستر') || pm.includes('مصرف');
+  };
+
   // Direct Cash Sales
   const directCashSales = useMemo(() => {
     return filteredSales
-      .filter((s) => (s.invoiceType === 'cash' || !s.invoiceType) && s.paymentMethod !== 'mastercard')
+      .filter((s) => (s.invoiceType === 'cash' || !s.invoiceType) && !isMastercardSale(s))
       .reduce((sum, s) => sum + Number(s.total || 0), 0);
   }, [filteredSales]);
 
   // Direct Mastercard Sales
   const mastercardSales = useMemo(() => {
     return filteredSales
-      .filter((s) => s.invoiceType === 'mastercard' || s.paymentMethod === 'mastercard')
+      .filter((s) => isMastercardSale(s))
       .reduce((sum, s) => sum + Number(s.total || 0), 0);
   }, [filteredSales]);
 
@@ -183,16 +190,17 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
   }, [filteredSales]);
 
   // Customer debt repayments collected during the selected period
-  const { customerDebtRepaymentsCash, customerDebtRepaymentsMastercard, totalCustomerDebtRepayments } = useMemo(() => {
+  const { customerDebtRepaymentsCash, customerDebtRepaymentsMastercard, totalCustomerDebtRepayments, customerDebtRepaymentsList } = useMemo(() => {
     let cashSum = 0;
     let cardSum = 0;
+    const list = [];
     sales.forEach((s) => {
       if (s.invoiceType === 'debt' && Array.isArray(s.payments)) {
-        s.payments.forEach((p) => {
-          const pDate = p.createdAt ? new Date(p.createdAt) : (p.date ? new Date(p.date) : null);
+        s.payments.forEach((p, idx) => {
+          const pDate = toDateSafe(p.date || p.createdAt);
           if (!pDate) return;
-          const dateStr = pDate.toISOString().slice(0, 10);
-          const monthStr = pDate.toISOString().slice(0, 7);
+          const dateStr = `${pDate.getFullYear()}-${String(pDate.getMonth() + 1).padStart(2, '0')}-${String(pDate.getDate()).padStart(2, '0')}`;
+          const monthStr = `${pDate.getFullYear()}-${String(pDate.getMonth() + 1).padStart(2, '0')}`;
 
           let inPeriod = false;
           if (period === 'today') inPeriod = dateStr === todayStr;
@@ -210,10 +218,28 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
           }
 
           if (inPeriod) {
-            const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
+            const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').toLowerCase().includes('card') || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
             const amt = Number(p.amount || 0);
             if (isCard) cardSum += amt;
             else cashSum += amt;
+
+            list.push({
+              id: `debt-pay-${s.id}-${p.id || idx}`,
+              type: isCard ? 'debt_payment_mastercard' : 'debt_payment_cash',
+              typeLabel: isCard ? 'تسديد دين (ماستر) 💳' : 'تسديد دين (كاش) 💵',
+              date: pDate,
+              dateFormatted: pDate.toLocaleString('ar-IQ'),
+              refNumber: `#${s.invoiceNumber || s.id?.slice(-4)}`,
+              title: `تسديد دين: ${s.customerName || 'عميل'}${p.notes ? ` (${p.notes})` : ''}`,
+              category: isCard ? 'تسديد ديون (ماستركارد)' : 'تسديد ديون (نقدية)',
+              inflow: amt,
+              outflow: 0,
+              paidNow: amt,
+              remaining: 0,
+              saleObj: s,
+              paymentObj: p,
+              isCard
+            });
           }
         });
       }
@@ -221,7 +247,8 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
     return {
       customerDebtRepaymentsCash: cashSum,
       customerDebtRepaymentsMastercard: cardSum,
-      totalCustomerDebtRepayments: cashSum + cardSum
+      totalCustomerDebtRepayments: cashSum + cardSum,
+      customerDebtRepaymentsList: list
     };
   }, [sales, period, customFrom, customTo, todayStr, currentMonthStr]);
 
@@ -230,7 +257,7 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
     let cash = 0;
     let card = 0;
     filteredIncomes.forEach(inc => {
-      const isCard = inc.paymentMethod === 'mastercard' || String(inc.paymentMethod || '').includes('ماستر');
+      const isCard = inc.paymentMethod === 'mastercard' || String(inc.paymentMethod || '').toLowerCase().includes('card') || String(inc.paymentMethod || '').includes('ماستر') || String(inc.paymentMethod || '').includes('مصرف');
       const amt = Number(inc.amount || 0);
       if (isCard) card += amt;
       else cash += amt;
@@ -470,7 +497,7 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
 
     filteredSales.forEach((s) => {
       const date = toDateSafe(s.createdAt);
-      const isMastercard = s.invoiceType === 'mastercard' || s.paymentMethod === 'mastercard';
+      const isMastercard = isMastercardSale(s);
       const isCash = !isMastercard && (s.invoiceType === 'cash' || !s.invoiceType);
       const isDebt = s.invoiceType === 'debt';
 
@@ -497,7 +524,8 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
         outflow: 0,
         paidNow: isDebt ? Number(s.paidAmount || 0) : Number(s.total || 0),
         remaining: isDebt ? Number(s.remainingDebt || (Number(s.total || 0) - Number(s.paidAmount || 0))) : 0,
-        saleObj: s
+        saleObj: s,
+        isCard: isMastercard
       });
 
       (s.items || []).forEach((item, itemIdx) => {
@@ -524,9 +552,14 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
       });
     });
 
+    // إضافة دفعات تسديد الديون المحصلة خلال الفترة المحددة
+    (customerDebtRepaymentsList || []).forEach((dp) => {
+      list.push(dp);
+    });
+
     filteredIncomes.forEach((inc) => {
       const date = inc.date ? new Date(inc.date) : toDateSafe(inc.createdAt);
-      const isCard = inc.paymentMethod === 'mastercard' || String(inc.paymentMethod || '').includes('ماستر');
+      const isCard = inc.paymentMethod === 'mastercard' || String(inc.paymentMethod || '').toLowerCase().includes('card') || String(inc.paymentMethod || '').includes('ماستر') || String(inc.paymentMethod || '').includes('مصرف');
       list.push({
         id: `income-${inc.id}`,
         type: 'manual_income',
@@ -540,7 +573,8 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
         outflow: 0,
         paidNow: Number(inc.amount || 0),
         remaining: 0,
-        incomeObj: inc
+        incomeObj: inc,
+        isCard
       });
     });
 
@@ -607,12 +641,14 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
     });
 
     return list.sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0));
-  }, [filteredSales, filteredIncomes, filteredExpenses, filteredPurchases, filteredSupplierPayments]);
+  }, [filteredSales, customerDebtRepaymentsList, filteredIncomes, filteredExpenses, filteredPurchases, filteredSupplierPayments]);
 
   const displayedTransactions = useMemo(() => {
     return unifiedTransactions.filter((tx) => {
       if (filterType === 'sales') {
-        if (!tx.type.startsWith('sale_')) return false;
+        if (!tx.type.startsWith('sale_') && !tx.type.startsWith('debt_payment_')) return false;
+      } else if (filterType === 'mastercard') {
+        if (tx.type !== 'sale_mastercard' && tx.type !== 'debt_payment_mastercard' && !(tx.type === 'manual_income' && tx.isCard)) return false;
       } else if (filterType === 'inflows') {
         if (tx.inflow <= 0) return false;
       } else if (filterType === 'expenses') {
@@ -792,8 +828,8 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
                 <span className="text-[9px] block text-emerald-600/80 font-normal">💵 نقدي</span>
                 <span className="font-mono">{formatIQD(directCashSales)}</span>
               </div>
-              <div className="text-indigo-700 bg-indigo-50/70 p-1.5 rounded-lg text-center">
-                <span className="text-[9px] block text-indigo-600/80 font-normal">💳 ماستر</span>
+              <div className="text-indigo-700 bg-indigo-50/70 p-1.5 rounded-lg text-center" title={`مبيعات مباشرة: ${formatIQD(mastercardSales)} د.ع + تسديدات ديون: ${formatIQD(customerDebtRepaymentsMastercard)} د.ع`}>
+                <span className="text-[9px] block text-indigo-600/80 font-normal">💳 ماستر مباشر</span>
                 <span className="font-mono">{formatIQD(mastercardSales)}</span>
               </div>
               <div className="text-amber-700 bg-amber-50/70 p-1.5 rounded-lg text-center">
@@ -820,7 +856,7 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
           <div className="flex items-center justify-between">
             <span className="text-xs font-black text-teal-900 flex items-center gap-1.5">
               <span>📥</span>
-              <span>المقبوضات النقدية الداخلة</span>
+              <span>المقبوضات النقدية والبنكية الداخلة</span>
             </span>
             <span className="w-7 h-7 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center text-xs font-bold">
               +
@@ -837,9 +873,14 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
                 <span className="text-[9px] block text-slate-500 font-normal">💵 كاش مقبوض</span>
                 <span className="font-mono text-emerald-800">+{formatIQD(totalCashInflow)}</span>
               </div>
-              <div className="bg-slate-50 p-1.5 rounded-lg">
-                <span className="text-[9px] block text-slate-500 font-normal">💳 ماستركارد</span>
+              <div className="bg-slate-50 p-1.5 rounded-lg" title={`مبيعات مباشرة: ${formatIQD(mastercardSales)} + تسديدات ديون: ${formatIQD(customerDebtRepaymentsMastercard)}`}>
+                <span className="text-[9px] block text-slate-500 font-normal">💳 ماستركارد محصل</span>
                 <span className="font-mono text-indigo-800">+{formatIQD(totalMastercardInflow)}</span>
+                {customerDebtRepaymentsMastercard > 0 && (
+                  <span className="text-[8px] block text-indigo-600 font-normal mt-0.5">
+                    (منها {formatIQD(customerDebtRepaymentsMastercard)} تسديد ديون)
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -999,7 +1040,8 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
         <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
           <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-none">
             <button onClick={() => setFilterType('all')} className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${filterType === 'all' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'}`}>كافة الحركات ({unifiedTransactions.length})</button>
-            <button onClick={() => setFilterType('sales')} className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${filterType === 'sales' ? 'bg-emerald-700 text-white shadow-xs' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'}`}>🛒 المبيعات ({filteredSales.length})</button>
+            <button onClick={() => setFilterType('mastercard')} className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${filterType === 'mastercard' ? 'bg-indigo-700 text-white shadow-xs' : 'bg-white text-indigo-750 border border-indigo-200 hover:bg-indigo-50'}`}>💳 مقبوضات الماستركارد ({unifiedTransactions.filter(t => t.type === 'sale_mastercard' || t.type === 'debt_payment_mastercard' || (t.type === 'manual_income' && t.isCard)).length})</button>
+            <button onClick={() => setFilterType('sales')} className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${filterType === 'sales' ? 'bg-emerald-700 text-white shadow-xs' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'}`}>🛒 المبيعات والتسديدات ({unifiedTransactions.filter(t => t.type.startsWith('sale_') || t.type.startsWith('debt_payment_')).length})</button>
             <button onClick={() => setFilterType('incomes')} className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${filterType === 'incomes' ? 'bg-teal-700 text-white shadow-xs' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'}`}>📥 الإيرادات والفواتير ({filteredIncomes.length})</button>
             <button onClick={() => setFilterType('purchases')} className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${filterType === 'purchases' ? 'bg-indigo-700 text-white shadow-xs' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'}`}>🛍️ المشتريات والموردين</button>
             <button onClick={() => setFilterType('expenses')} className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${filterType === 'expenses' ? 'bg-rose-700 text-white shadow-xs' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'}`}>📤 المصاريف ({filteredExpenses.length})</button>
@@ -1033,7 +1075,27 @@ export default function IncomeReportTab({ sales = [], expenses = [], onViewSale 
                     <td className="p-3.5 text-slate-500 font-mono">{tx.dateFormatted}</td>
                     <td className="p-3.5 font-bold text-slate-800">{tx.title}</td>
                     <td className="p-3.5">
-                      <span className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] ${tx.type === 'sale_cash' ? 'bg-emerald-100 text-emerald-800' : tx.type === 'sale_mastercard' ? 'bg-indigo-100 text-indigo-800 font-black' : tx.type === 'sale_debt' ? 'bg-amber-100 text-amber-800 font-black' : tx.type === 'gift_item' ? 'bg-purple-100 text-purple-900 font-black' : tx.type === 'manual_income' ? 'bg-teal-100 text-teal-900 border border-teal-300 font-bold' : tx.type === 'purchase_cash' ? 'bg-indigo-100 text-indigo-800' : tx.type === 'supplier_payment' ? 'bg-indigo-100 text-indigo-800' : 'bg-rose-100 text-rose-800'}`}>{tx.typeLabel}</span>
+                      <span className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] ${
+                        tx.type === 'sale_cash' 
+                          ? 'bg-emerald-100 text-emerald-800' 
+                          : tx.type === 'sale_mastercard' 
+                          ? 'bg-indigo-100 text-indigo-800 font-black' 
+                          : tx.type === 'debt_payment_mastercard'
+                          ? 'bg-indigo-600 text-white font-black shadow-2xs'
+                          : tx.type === 'debt_payment_cash'
+                          ? 'bg-teal-100 text-teal-900 border border-teal-300 font-bold'
+                          : tx.type === 'sale_debt' 
+                          ? 'bg-amber-100 text-amber-800 font-black' 
+                          : tx.type === 'gift_item' 
+                          ? 'bg-purple-100 text-purple-900 font-black' 
+                          : tx.type === 'manual_income' 
+                          ? 'bg-teal-100 text-teal-900 border border-teal-300 font-bold' 
+                          : tx.type === 'purchase_cash' 
+                          ? 'bg-indigo-100 text-indigo-800' 
+                          : tx.type === 'supplier_payment' 
+                          ? 'bg-indigo-100 text-indigo-800' 
+                          : 'bg-rose-100 text-rose-800'
+                      }`}>{tx.typeLabel}</span>
                     </td>
                     <td className="p-3.5 font-bold font-mono text-emerald-800 text-sm">{tx.inflow > 0 ? `+${formatIQD(tx.inflow)}` : '—'}</td>
                     <td className="p-3.5 font-bold font-mono text-rose-800 text-sm">{tx.outflow > 0 ? `-${formatIQD(tx.outflow)}` : '—'}</td>

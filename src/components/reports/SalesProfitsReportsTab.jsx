@@ -373,8 +373,15 @@ export default function SalesProfitsReportsTab({
   const modalFilteredSales = useMemo(() => {
     return analyzedSales.filter((s) => {
       if (salesTypeFilter !== 'all') {
-        const type = s.invoiceType || 'cash';
-        if (type !== salesTypeFilter) return false;
+        const isCard = s.invoiceType === 'mastercard' || s.invoiceType === 'card' || s.paymentMethod === 'mastercard' || s.paymentMethod === 'card' || String(s.paymentMethod || '').includes('ماستر') || String(s.paymentMethod || '').includes('مصرف');
+        const isDebt = s.invoiceType === 'credit' || s.invoiceType === 'debt';
+        if (salesTypeFilter === 'mastercard') {
+          if (!isCard) return false;
+        } else if (salesTypeFilter === 'credit') {
+          if (!isDebt) return false;
+        } else if (salesTypeFilter === 'cash') {
+          if (isCard || isDebt) return false;
+        }
       }
       if (salesSearch) {
         const q = salesSearch.toLowerCase().trim();
@@ -475,7 +482,12 @@ export default function SalesProfitsReportsTab({
           { header: 'رقم الفاتورة', key: 'invoiceNumber', isMono: true, isBold: true },
           { header: 'التاريخ', key: 'dateFormatted', isMono: true },
           { header: 'اسم الزبون / العميل', key: 'customerName', isBold: true },
-          { header: 'طريقة الدفع', key: 'invoiceType', render: (v) => v === 'credit' ? 'آجل' : 'نقدي' },
+          { header: 'طريقة الدفع', key: 'invoiceType', render: (v, row) => {
+            const isCard = v === 'mastercard' || v === 'card' || row?.paymentMethod === 'mastercard' || row?.paymentMethod === 'card' || String(row?.paymentMethod || '').includes('ماستر') || String(row?.paymentMethod || '').includes('مصرف');
+            if (isCard) return 'ماستر كارد 💳';
+            if (v === 'credit' || v === 'debt' || row?.invoiceType === 'debt') return 'آجل ⏳';
+            return 'نقدي 💵';
+          } },
           { header: 'عدد المواد', key: 'totalItemsCount', isMono: true, align: 'center' },
           { header: 'قيمة الفاتورة', key: 'totalRevenue', isMono: true, render: (v) => `${formatIQD(v)} د.ع` },
           { header: 'المسدد', key: 'paidAmount', isMono: true, render: (v) => `${formatIQD(v)} د.ع` },
@@ -596,7 +608,12 @@ export default function SalesProfitsReportsTab({
         { header: 'رقم الفاتورة', key: 'invoiceNumber', isMono: true, isBold: true },
         { header: 'التاريخ', key: 'dateFormatted', isMono: true },
         { header: 'اسم الزبون / العميل', key: 'customerName', isBold: true },
-        { header: 'طريقة الدفع', key: 'invoiceType', render: (v) => v === 'credit' ? 'آجل' : 'نقدي' },
+        { header: 'طريقة الدفع', key: 'invoiceType', render: (v, row) => {
+          const isCard = v === 'mastercard' || v === 'card' || row?.paymentMethod === 'mastercard' || row?.paymentMethod === 'card' || String(row?.paymentMethod || '').includes('ماستر') || String(row?.paymentMethod || '').includes('مصرف');
+          if (isCard) return 'ماستر كارد 💳';
+          if (v === 'credit' || v === 'debt' || row?.invoiceType === 'debt') return 'آجل ⏳';
+          return 'نقدي 💵';
+        } },
         { header: 'قيمة الفاتورة', key: 'totalRevenue', isMono: true, render: (v) => `${formatIQD(v)} د.ع` },
         { header: 'تكلفة المواد', key: 'totalCost', isMono: true, render: (v) => `${formatIQD(v)} د.ع` },
         { header: 'مجمل الربح', key: 'grossProfit', isMono: true, isBold: true, render: (v) => `${formatIQD(v)} د.ع` },
@@ -1320,8 +1337,9 @@ export default function SalesProfitsReportsTab({
                   className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-slate-700"
                 >
                   <option value="all">كافة الفواتير</option>
-                  <option value="cash">نقدي فقط</option>
-                  <option value="credit">آجل فقط</option>
+                  <option value="cash">نقدي فقط 💵</option>
+                  <option value="mastercard">ماستر كارد فقط 💳</option>
+                  <option value="credit">آجل فقط ⏳</option>
                 </select>
               </div>
             </div>
@@ -1374,7 +1392,11 @@ export default function SalesProfitsReportsTab({
                               )}
                             </td>
                             <td className="py-2.5 px-3 text-center">
-                              {s.invoiceType === 'credit' ? (
+                              {s.invoiceType === 'mastercard' || s.invoiceType === 'card' || s.paymentMethod === 'mastercard' || s.paymentMethod === 'card' || String(s.paymentMethod || '').includes('ماستر') || String(s.paymentMethod || '').includes('مصرف') ? (
+                                <span className="bg-indigo-50 border border-indigo-300 text-indigo-900 font-bold px-2 py-0.5 rounded text-[10px]">
+                                  ماستر كارد 💳
+                                </span>
+                              ) : s.invoiceType === 'credit' || s.invoiceType === 'debt' ? (
                                 <span className="bg-amber-50 border border-amber-300 text-amber-900 font-bold px-2 py-0.5 rounded text-[10px]">
                                   آجل ⏳
                                 </span>

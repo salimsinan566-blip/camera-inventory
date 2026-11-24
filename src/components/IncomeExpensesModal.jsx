@@ -88,6 +88,63 @@ export default function IncomeExpensesModal({ sales = [], expenses = [], onClose
     });
   }, [incomes, period, customFrom, customTo, todayStr, currentMonthStr]);
 
+  const isMastercardSale = (s) => {
+    if (!s) return false;
+    if (s.invoiceType === 'mastercard' || s.invoiceType === 'card') return true;
+    const pm = String(s.paymentMethod || '').toLowerCase();
+    return pm === 'mastercard' || pm === 'card' || pm.includes('ماستر') || pm.includes('مصرف');
+  };
+
+  const directCashSales = useMemo(() => {
+    return filteredSales
+      .filter((s) => (s.invoiceType === 'cash' || !s.invoiceType) && !isMastercardSale(s))
+      .reduce((sum, s) => sum + Number(s.total || 0), 0);
+  }, [filteredSales]);
+
+  const directMastercardSales = useMemo(() => {
+    return filteredSales
+      .filter((s) => isMastercardSale(s))
+      .reduce((sum, s) => sum + Number(s.total || 0), 0);
+  }, [filteredSales]);
+
+  // Customer debt repayments collected during period
+  const { debtRepaymentsCash, debtRepaymentsMastercard } = useMemo(() => {
+    let cash = 0;
+    let card = 0;
+    sales.forEach((s) => {
+      if (s.invoiceType === 'debt' && Array.isArray(s.payments)) {
+        s.payments.forEach((p) => {
+          const pDate = toDateSafe(p.date || p.createdAt);
+          if (!pDate) return;
+          const dateStr = `${pDate.getFullYear()}-${String(pDate.getMonth() + 1).padStart(2, '0')}-${String(pDate.getDate()).padStart(2, '0')}`;
+          const monthStr = `${pDate.getFullYear()}-${String(pDate.getMonth() + 1).padStart(2, '0')}`;
+
+          let inPeriod = false;
+          if (period === 'today') inPeriod = dateStr === todayStr;
+          else if (period === 'month') inPeriod = monthStr === currentMonthStr;
+          else if (period === 'custom') {
+            if (customFrom && dateStr < customFrom) inPeriod = false;
+            else if (customTo && dateStr > customTo) inPeriod = false;
+            else inPeriod = true;
+          } else {
+            inPeriod = true;
+          }
+
+          if (inPeriod) {
+            const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').toLowerCase().includes('card') || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
+            const amt = Number(p.amount || 0);
+            if (isCard) card += amt;
+            else cash += amt;
+          }
+        });
+      }
+    });
+    return { debtRepaymentsCash: cash, debtRepaymentsMastercard: card };
+  }, [sales, period, customFrom, customTo, todayStr, currentMonthStr]);
+
+  const totalMastercardCollected = directMastercardSales + debtRepaymentsMastercard;
+  const totalCashDrawerCollected = directCashSales + debtRepaymentsCash;
+
   // Totals
   const totalIncome = useMemo(() => {
     const salesTotal = filteredSales.reduce((sum, s) => sum + Number(s.total || 0), 0);
@@ -272,9 +329,11 @@ export default function IncomeExpensesModal({ sales = [], expenses = [], onClose
                   </span>
                   <span className="text-sm font-bold text-slate-600">د.ع</span>
                 </div>
-                <span className="text-xs text-slate-400 font-mono mt-1 block">
-                  {filteredSales.length} فاتورة مسجلة
-                </span>
+                <div className="text-[11px] text-slate-500 font-mono mt-1 flex items-center justify-center md:justify-start gap-2 flex-wrap">
+                  <span className="text-emerald-700 font-bold">💵 كاش: {formatIQD(totalCashDrawerCollected)}</span>
+                  <span>•</span>
+                  <span className="text-indigo-700 font-bold">💳 ماستر: {formatIQD(totalMastercardCollected)}</span>
+                </div>
               </div>
 
               {/* Operator: Minus */}

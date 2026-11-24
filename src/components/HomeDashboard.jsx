@@ -104,16 +104,23 @@ export default function HomeDashboard({ onGoToInventory, onOpenDraft, products, 
       .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
   }, [expenses, todayStr, confirmedSaleIds]);
 
+  const isMastercardSale = (s) => {
+    if (!s) return false;
+    if (s.invoiceType === 'mastercard' || s.invoiceType === 'card') return true;
+    const pm = String(s.paymentMethod || '').toLowerCase();
+    return pm === 'mastercard' || pm === 'card' || pm.includes('ماستر') || pm.includes('مصرف');
+  };
+
   // Mastercard / Electronic Income calculations
   const todaysMastercardSales = useMemo(() => {
     return todaysSales
-      .filter((s) => s.invoiceType === 'mastercard' || s.paymentMethod === 'mastercard')
+      .filter((s) => isMastercardSale(s))
       .reduce((sum, s) => sum + Number(s.total || 0), 0);
   }, [todaysSales]);
 
   const todaysDirectCashSales = useMemo(() => {
     return todaysSales
-      .filter((s) => (s.invoiceType === 'cash' || !s.invoiceType) && s.paymentMethod !== 'mastercard')
+      .filter((s) => (s.invoiceType === 'cash' || !s.invoiceType) && !isMastercardSale(s))
       .reduce((sum, s) => sum + Number(s.total || 0), 0);
   }, [todaysSales]);
 
@@ -125,7 +132,12 @@ export default function HomeDashboard({ onGoToInventory, onOpenDraft, products, 
 
   const todaysMastercardIncomes = useMemo(() => {
     return (incomes || [])
-      .filter((inc) => (inc.date || inc.createdAt || '').slice(0, 10) === todayStr && (inc.paymentMethod === 'mastercard' || inc.paymentMethod === 'card'))
+      .filter((inc) => {
+        const incDateObj = toDateSafe(inc.date || inc.createdAt);
+        const incDate = incDateObj ? `${incDateObj.getFullYear()}-${String(incDateObj.getMonth() + 1).padStart(2, '0')}-${String(incDateObj.getDate()).padStart(2, '0')}` : '';
+        const isCard = inc.paymentMethod === 'mastercard' || String(inc.paymentMethod || '').toLowerCase().includes('card') || String(inc.paymentMethod || '').includes('ماستر') || String(inc.paymentMethod || '').includes('مصرف');
+        return incDate === todayStr && isCard;
+      })
       .filter((inc) => !(inc.category === 'استرداد مشتريات موقعية' && inc.saleId && !confirmedSaleIds.has(inc.saleId)))
       .reduce((sum, inc) => sum + (Number(inc.amount) || 0), 0);
   }, [incomes, todayStr, confirmedSaleIds]);
@@ -135,8 +147,9 @@ export default function HomeDashboard({ onGoToInventory, onOpenDraft, products, 
     sales.forEach((s) => {
       if (s.invoiceType === 'debt' && Array.isArray(s.payments)) {
         s.payments.forEach((p) => {
-          const pDate = (p.date || p.createdAt || '').slice(0, 10);
-          const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
+          const pDateObj = toDateSafe(p.date || p.createdAt);
+          const pDate = pDateObj ? `${pDateObj.getFullYear()}-${String(pDateObj.getMonth() + 1).padStart(2, '0')}-${String(pDateObj.getDate()).padStart(2, '0')}` : '';
+          const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').toLowerCase().includes('card') || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
           if (pDate === todayStr && isCard) {
             sum += Number(p.amount || 0);
           }
@@ -151,8 +164,9 @@ export default function HomeDashboard({ onGoToInventory, onOpenDraft, products, 
     sales.forEach((s) => {
       if (s.invoiceType === 'debt' && Array.isArray(s.payments)) {
         s.payments.forEach((p) => {
-          const pDate = (p.date || p.createdAt || '').slice(0, 10);
-          const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
+          const pDateObj = toDateSafe(p.date || p.createdAt);
+          const pDate = pDateObj ? `${pDateObj.getFullYear()}-${String(pDateObj.getMonth() + 1).padStart(2, '0')}-${String(pDateObj.getDate()).padStart(2, '0')}` : '';
+          const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').toLowerCase().includes('card') || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
           if (pDate === todayStr && !isCard) {
             sum += Number(p.amount || 0);
           }
@@ -167,39 +181,51 @@ export default function HomeDashboard({ onGoToInventory, onOpenDraft, products, 
   // إجمالي التحويلات من الماستر كارد إلى القاصة اليوم
   const todaysMastercardTransfersOut = useMemo(() => {
     return (transfers || [])
-      .filter((t) => (t.date || t.createdAt || '').slice(0, 10) === todayStr && t.fromAccount === 'mastercard' && t.toAccount === 'cash_drawer')
+      .filter((t) => {
+        const tDateObj = toDateSafe(t.date || t.createdAt);
+        const tDate = tDateObj ? `${tDateObj.getFullYear()}-${String(tDateObj.getMonth() + 1).padStart(2, '0')}-${String(tDateObj.getDate()).padStart(2, '0')}` : '';
+        return tDate === todayStr && t.fromAccount === 'mastercard' && t.toAccount === 'cash_drawer';
+      })
       .reduce((sum, t) => sum + Number(t.amount || 0), 0);
   }, [transfers, todayStr]);
 
   const todaysMastercardCount = useMemo(() => {
-    const sCount = todaysSales.filter((s) => s.invoiceType === 'mastercard' || s.paymentMethod === 'mastercard').length;
+    const sCount = todaysSales.filter((s) => isMastercardSale(s)).length;
     const incCount = (incomes || [])
-      .filter((inc) => (inc.date || inc.createdAt || '').slice(0, 10) === todayStr && (inc.paymentMethod === 'mastercard' || inc.paymentMethod === 'card')).length;
+      .filter((inc) => {
+        const incDateObj = toDateSafe(inc.date || inc.createdAt);
+        const incDate = incDateObj ? `${incDateObj.getFullYear()}-${String(incDateObj.getMonth() + 1).padStart(2, '0')}-${String(incDateObj.getDate()).padStart(2, '0')}` : '';
+        const isCard = inc.paymentMethod === 'mastercard' || String(inc.paymentMethod || '').toLowerCase().includes('card') || String(inc.paymentMethod || '').includes('ماستر') || String(inc.paymentMethod || '').includes('مصرف');
+        return incDate === todayStr && isCard;
+      }).length;
     let debtCardCount = 0;
     sales.forEach((s) => {
       if (s.invoiceType === 'debt' && Array.isArray(s.payments)) {
         s.payments.forEach((p) => {
-          const pDate = (p.date || p.createdAt || '').slice(0, 10);
-          const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
+          const pDateObj = toDateSafe(p.date || p.createdAt);
+          const pDate = pDateObj ? `${pDateObj.getFullYear()}-${String(pDateObj.getMonth() + 1).padStart(2, '0')}-${String(pDateObj.getDate()).padStart(2, '0')}` : '';
+          const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').toLowerCase().includes('card') || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
           if (pDate === todayStr && isCard) debtCardCount++;
         });
       }
     });
-    const transfersCount = (transfers || []).filter(
-      (t) => (t.date || t.createdAt || '').slice(0, 10) === todayStr && (t.fromAccount === 'mastercard' || t.toAccount === 'mastercard')
-    ).length;
+    const transfersCount = (transfers || []).filter((t) => {
+      const tDateObj = toDateSafe(t.date || t.createdAt);
+      const tDate = tDateObj ? `${tDateObj.getFullYear()}-${String(tDateObj.getMonth() + 1).padStart(2, '0')}-${String(tDateObj.getDate()).padStart(2, '0')}` : '';
+      return tDate === todayStr && (t.fromAccount === 'mastercard' || t.toAccount === 'mastercard');
+    }).length;
     return sCount + incCount + debtCardCount + transfersCount;
   }, [todaysSales, incomes, sales, transfers, todayStr]);
 
   const allMastercardSales = useMemo(() => {
     return sales
-      .filter((s) => s.invoiceType === 'mastercard' || s.paymentMethod === 'mastercard')
+      .filter((s) => isMastercardSale(s))
       .reduce((sum, s) => sum + Number(s.total || 0), 0);
   }, [sales]);
 
   const allMastercardIncomes = useMemo(() => {
     return (incomes || [])
-      .filter((inc) => inc.paymentMethod === 'mastercard' || inc.paymentMethod === 'card' || String(inc.paymentMethod || '').includes('ماستر'))
+      .filter((inc) => inc.paymentMethod === 'mastercard' || String(inc.paymentMethod || '').toLowerCase().includes('card') || String(inc.paymentMethod || '').includes('ماستر') || String(inc.paymentMethod || '').includes('مصرف'))
       .filter((inc) => !(inc.category === 'استرداد مشتريات موقعية' && inc.saleId && !confirmedSaleIds.has(inc.saleId)))
       .reduce((sum, inc) => sum + (Number(inc.amount) || 0), 0);
   }, [incomes, confirmedSaleIds]);
@@ -209,7 +235,7 @@ export default function HomeDashboard({ onGoToInventory, onOpenDraft, products, 
     sales.forEach((s) => {
       if (s.invoiceType === 'debt' && Array.isArray(s.payments)) {
         s.payments.forEach((p) => {
-          const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
+          const isCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').toLowerCase().includes('card') || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
           if (isCard) {
             sum += Number(p.amount || 0);
           }
@@ -231,7 +257,7 @@ export default function HomeDashboard({ onGoToInventory, onOpenDraft, products, 
       sales.forEach((s) => {
         const sDate = toDateSafe(s.confirmedAt || s.createdAt);
         if (sDate && sDate > recDate) {
-          const isCard = s.invoiceType === 'mastercard' || s.paymentMethod === 'mastercard';
+          const isCard = isMastercardSale(s);
           if (isCard) inflowSince += Number(s.total || 0);
         }
       });
@@ -240,9 +266,9 @@ export default function HomeDashboard({ onGoToInventory, onOpenDraft, products, 
         const sDate = toDateSafe(s.createdAt);
         if (s.invoiceType === 'debt' && Array.isArray(s.payments)) {
           s.payments.forEach((p) => {
-            const pDate = p.createdAt ? new Date(p.createdAt) : (p.date ? new Date(p.date) : null);
+            const pDate = toDateSafe(p.date || p.createdAt);
             if (pDate && pDate > recDate) {
-              const isPCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
+              const isPCard = p.paymentMethod === 'mastercard' || String(p.paymentMethod || '').toLowerCase().includes('card') || String(p.paymentMethod || '').includes('ماستر') || String(p.paymentMethod || '').includes('مصرف');
               if (isPCard) inflowSince += Number(p.amount || 0);
             }
           });

@@ -28,6 +28,35 @@ function toDateSafe(val) {
   return null;
 }
 
+function getSplinePath(points) {
+  if (!points || points.length === 0) return '';
+  if (points.length === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i === 0 ? 0 : i - 1];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2 < points.length ? i + 2 : i + 1];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+function getAreaPath(points, baseY) {
+  if (!points || points.length === 0) return '';
+  const curve = getSplinePath(points);
+  const first = points[0];
+  const last = points[points.length - 1];
+  return `${curve} L ${last.x.toFixed(1)} ${baseY.toFixed(1)} L ${first.x.toFixed(1)} ${baseY.toFixed(1)} Z`;
+}
+
 const MONTH_NAMES_AR = [
   'كانون الثاني',
   'شباط',
@@ -91,16 +120,6 @@ export default function YearlyProfitsChart({
       if (p.sku) map.set(p.sku, p);
     });
     return map;
-  }, [products]);
-
-  // Current Stock Capital (المحل والمخزن)
-  const currentStockCapital = useMemo(() => {
-    return (products || []).reduce((sum, p) => {
-      const cost = Number(p.wholesalePrice) || 0;
-      const storeQty = Number(p.storeQty) || 0;
-      const whQty = Number(p.warehouseQty) || 0;
-      return sum + ((storeQty + whQty) * cost);
-    }, 0);
   }, [products]);
 
   // Monthly breakdown for selected year
@@ -279,9 +298,46 @@ export default function YearlyProfitsChart({
   const innerWidth = chartWidth - (paddingX * 2);
   const innerHeight = chartHeight - (paddingY * 2);
   const colWidth = innerWidth / 12;
+  const baseY = chartHeight - paddingY;
 
   // Active month hover data
   const hoveredMonth = hoveredMonthIndex !== null ? monthlyData[hoveredMonthIndex] : null;
+
+  // Points for spline curves
+  const profitPoints = useMemo(() => {
+    return monthlyData.map((m, i) => {
+      const x = paddingX + (i * colWidth) + (colWidth / 2);
+      const profitH = maxVal > 0 ? (Math.max(0, m.netProfit) / maxVal) * innerHeight : 0;
+      const y = baseY - profitH;
+      return { x, y, netProfit: m.netProfit, hasData: m.hasData, monthIndex: i };
+    });
+  }, [monthlyData, paddingX, colWidth, maxVal, innerHeight, baseY]);
+
+  const revenuePoints = useMemo(() => {
+    return monthlyData.map((m, i) => {
+      const x = paddingX + (i * colWidth) + (colWidth / 2);
+      const revH = maxVal > 0 ? (m.revenue / maxVal) * innerHeight : 0;
+      const y = baseY - revH;
+      return { x, y, revenue: m.revenue, hasData: m.hasData, monthIndex: i };
+    });
+  }, [monthlyData, paddingX, colWidth, maxVal, innerHeight, baseY]);
+
+  const costPoints = useMemo(() => {
+    return monthlyData.map((m, i) => {
+      const x = paddingX + (i * colWidth) + (colWidth / 2);
+      const costH = maxVal > 0 ? (m.cost / maxVal) * innerHeight : 0;
+      const y = baseY - costH;
+      return { x, y, cost: m.cost, hasData: m.hasData, monthIndex: i };
+    });
+  }, [monthlyData, paddingX, colWidth, maxVal, innerHeight, baseY]);
+
+  const profitSpline = useMemo(() => getSplinePath(profitPoints), [profitPoints]);
+  const profitArea = useMemo(() => getAreaPath(profitPoints, baseY), [profitPoints, baseY]);
+
+  const revenueSpline = useMemo(() => getSplinePath(revenuePoints), [revenuePoints]);
+  const revenueArea = useMemo(() => getAreaPath(revenuePoints, baseY), [revenuePoints, baseY]);
+
+  const costSpline = useMemo(() => getSplinePath(costPoints), [costPoints]);
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
@@ -309,13 +365,49 @@ export default function YearlyProfitsChart({
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              متابعة صعود ونزول الأرباح الشهرية، رأس المال المسترد، ومقارنة التكاليف على مدار السنة
+              متابعة صعود ونزول الأرباح الشهرية ومقارنة التكاليف على مدار السنة
             </p>
           </div>
         </div>
 
-        {/* Year Selector & Chart Mode */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Legend & Controls */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Compact Legend */}
+          <div className="hidden sm:flex items-center gap-2 text-xs bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
+            {chartMode === 'profits' ? (
+              <>
+                <span className="flex items-center gap-1.5 font-bold text-emerald-700">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shadow-2xs"></span>
+                  مسار الأرباح
+                </span>
+                <span className="text-slate-300">|</span>
+                <span className="flex items-center gap-1 text-[11px] text-slate-500">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                  صاعد ↗️
+                </span>
+                <span className="flex items-center gap-1 text-[11px] text-slate-500">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 inline-block"></span>
+                  نازل ↘️
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="flex items-center gap-1.5 font-bold text-blue-700">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shadow-2xs"></span>
+                  المبيعات
+                </span>
+                <span className="flex items-center gap-1.5 font-bold text-amber-700">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block shadow-2xs"></span>
+                  رأس المال
+                </span>
+                <span className="flex items-center gap-1.5 font-bold text-emerald-700">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shadow-2xs"></span>
+                  صافي الربح
+                </span>
+              </>
+            )}
+          </div>
+
           {/* Year select */}
           <div className="flex items-center bg-slate-100 p-1 rounded-xl">
             <span className="text-xs font-bold text-slate-500 px-2">السنة:</span>
@@ -369,101 +461,6 @@ export default function YearlyProfitsChart({
         </div>
       </div>
 
-      {/* KPI Cards: 4 Core Metrics */}
-      <div className="p-4 sm:p-5 grid grid-cols-2 lg:grid-cols-4 gap-3 border-b border-slate-100 bg-slate-50/30">
-        {/* Card 1: Net Profit with Trend */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">صافي أرباح {selectedYear}</span>
-            <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${
-              yearTotals.netProfit >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-            }`}>
-              {yearTotals.netProfit >= 0 ? '↗️ نمو إيجابي' : '↘️ عجز'}
-            </span>
-          </div>
-          <p className="text-lg sm:text-xl font-black font-mono mt-1 text-emerald-600">
-            {formatIQD(yearTotals.netProfit)} <span className="text-xs font-normal text-slate-400">د.ع</span>
-          </p>
-          <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-            هامش الربح: <strong className="text-slate-700 font-bold">{yearTotals.avgProfitMargin}%</strong>
-          </p>
-        </div>
-
-        {/* Card 2: Total Revenue */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-xs font-bold text-slate-500">إجمالي المبيعات (الإيرادات)</span>
-          <p className="text-lg sm:text-xl font-black font-mono mt-1 text-slate-900">
-            {formatIQD(yearTotals.totalRevenue)} <span className="text-xs font-normal text-slate-400">د.ع</span>
-          </p>
-          <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-            عدد الفواتير: <strong className="text-slate-700 font-bold">{yearTotals.totalSalesCount}</strong>
-          </p>
-        </div>
-
-        {/* Card 3: Sold Capital (Cost of goods sold) */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">رأس المال المباع المسترد</span>
-            <span className="text-[10px] bg-amber-50 text-amber-800 font-bold px-1.5 py-0.5 rounded">
-              التكلفة
-            </span>
-          </div>
-          <p className="text-lg sm:text-xl font-black font-mono mt-1 text-amber-700">
-            {formatIQD(yearTotals.totalCost)} <span className="text-xs font-normal text-slate-400">د.ع</span>
-          </p>
-          <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-            العائد على رأس المال: <strong className="text-amber-800 font-bold">+{yearTotals.returnOnCapital}%</strong>
-          </p>
-        </div>
-
-        {/* Card 4: Current Capital in Stock */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">رأس مال المخزون الحالي</span>
-            <span className="text-[10px] bg-blue-50 text-blue-800 font-bold px-1.5 py-0.5 rounded">
-              المحل + المخزن
-            </span>
-          </div>
-          <p className="text-lg sm:text-xl font-black font-mono mt-1 text-blue-700">
-            {formatIQD(currentStockCapital)} <span className="text-xs font-normal text-slate-400">د.ع</span>
-          </p>
-          <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-            قيمة البضاعة المخزنة الحالية بالتكلفة
-          </p>
-        </div>
-      </div>
-
-      {/* Trajectory Status Bar */}
-      <div className="px-4 sm:px-5 py-2.5 bg-gradient-to-r from-emerald-50/70 via-slate-50 to-emerald-50/70 border-b border-slate-100 flex items-center justify-between text-xs">
-        <div className="flex items-center gap-2">
-          <span className="text-base">🧭</span>
-          <span className="font-bold text-slate-700">تقييم المسار المالي:</span>
-          <span className="text-slate-600 font-medium">{yearTotals.annualTrendText}</span>
-        </div>
-        <div className="hidden sm:flex items-center gap-3 text-[11px] text-slate-500 font-medium">
-          <span className="flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
-            أرباح صاعدة ↗️
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
-            أرباح نازلة ↘️
-          </span>
-          {chartMode === 'comparison' && (
-            <>
-              <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>
-                المبيعات
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
-                رأس المال المباع
-              </span>
-            </>
-          )}
-        </div>
-      </div>
-
       {/* SVG Interactive Chart Area */}
       <div className="p-4 sm:p-6 overflow-x-auto">
         <div className="min-w-[680px]">
@@ -481,6 +478,15 @@ export default function YearlyProfitsChart({
                 <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.85" />
                 <stop offset="100%" stopColor="#e11d48" stopOpacity="0.55" />
               </linearGradient>
+              <linearGradient id="profitCurveArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#10b981" stopOpacity="0.30" />
+                <stop offset="80%" stopColor="#10b981" stopOpacity="0.05" />
+                <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+              </linearGradient>
+              <linearGradient id="revenueCurveArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.0" />
+              </linearGradient>
               <linearGradient id="revenueGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.8" />
                 <stop offset="100%" stopColor="#2563eb" stopOpacity="0.5" />
@@ -489,6 +495,9 @@ export default function YearlyProfitsChart({
                 <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.8" />
                 <stop offset="100%" stopColor="#d97706" stopOpacity="0.5" />
               </linearGradient>
+              <filter id="curveDropShadow" x="-10%" y="-10%" width="120%" height="120%">
+                <feDropShadow dx="0" dy="2" stdDeviation="2.5" floodColor="#047857" floodOpacity="0.3" />
+              </filter>
             </defs>
 
             {/* Horizontal Grid lines */}
@@ -529,6 +538,63 @@ export default function YearlyProfitsChart({
               stroke="#cbd5e1"
               strokeWidth="1.5"
             />
+
+            {/* Continuous Spline Curves & Area Fills */}
+            {chartMode === 'profits' ? (
+              <>
+                {/* Area Gradient under Profit Curve */}
+                <path
+                  d={profitArea}
+                  fill="url(#profitCurveArea)"
+                  className="transition-all duration-300"
+                />
+                {/* Main Glowing Smooth Profit Curve Line */}
+                <path
+                  d={profitSpline}
+                  fill="none"
+                  stroke="#10b981"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  filter="url(#curveDropShadow)"
+                  className="transition-all duration-300"
+                />
+              </>
+            ) : (
+              <>
+                {/* Revenue Area & Spline */}
+                <path d={revenueArea} fill="url(#revenueCurveArea)" opacity="0.6" />
+                <path
+                  d={revenueSpline}
+                  fill="none"
+                  stroke="#3b82f6"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray="4 4"
+                />
+                {/* Cost Spline */}
+                <path
+                  d={costSpline}
+                  fill="none"
+                  stroke="#f59e0b"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray="3 3"
+                />
+                {/* Profit Curve */}
+                <path
+                  d={profitSpline}
+                  fill="none"
+                  stroke="#10b981"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  filter="url(#curveDropShadow)"
+                />
+              </>
+            )}
 
             {/* Monthly Columns */}
             {monthlyData.map((m, i) => {
@@ -586,26 +652,38 @@ export default function YearlyProfitsChart({
                   {/* Mode 1: Profit Focus */}
                   {chartMode === 'profits' ? (
                     <>
-                      {/* Main Profit Bar */}
+                      {/* Main Profit Bar (Soft background indicator) */}
                       {m.hasData && profitH > 0 && (
                         <rect
-                          x={xCenter - 14}
+                          x={xCenter - 10}
                           y={profitY}
-                          width={28}
+                          width={20}
                           height={profitH}
                           fill={m.netProfit >= 0 ? 'url(#profitGradUp)' : 'url(#profitGradDown)'}
-                          rx="5"
+                          opacity={isHovered ? 0.9 : 0.35}
+                          rx="4"
                           filter={isHovered ? 'drop-shadow(0 4px 6px rgba(0,0,0,0.1))' : undefined}
                           className="transition-all duration-200"
                         />
                       )}
+
+                      {/* Interactive Point Node on the Curve */}
+                      <circle
+                        cx={xCenter}
+                        cy={profitY}
+                        r={isHovered ? 6 : 4}
+                        fill={isHovered ? '#10b981' : '#ffffff'}
+                        stroke={m.netProfit >= 0 ? '#10b981' : '#f43f5e'}
+                        strokeWidth={isHovered ? 3 : 2}
+                        className="transition-all duration-150"
+                      />
 
                       {/* Trend Badge / Indicator on top of bar */}
                       {m.hasData && (
                         <g>
                           <circle
                             cx={xCenter}
-                            cy={Math.max(profitY - 12, paddingY - 10)}
+                            cy={Math.max(profitY - 14, paddingY - 10)}
                             r="8"
                             fill={isUp ? '#dcfce7' : isDown ? '#ffe4e6' : '#f1f5f9'}
                             stroke={isUp ? '#10b981' : isDown ? '#f43f5e' : '#94a3b8'}
@@ -613,7 +691,7 @@ export default function YearlyProfitsChart({
                           />
                           <text
                             x={xCenter}
-                            y={Math.max(profitY - 9, paddingY - 7)}
+                            y={Math.max(profitY - 11, paddingY - 7)}
                             textAnchor="middle"
                             fontSize="8"
                             fontWeight="bold"

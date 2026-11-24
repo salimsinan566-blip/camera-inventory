@@ -164,22 +164,28 @@ export default function ComprehensiveFinancialReport({
         let mastercardAmount = 0;
         let remainingDebtAmount = 0;
 
-        if (type === 'cash' || (type !== 'debt' && s.paymentMethod !== 'mastercard')) {
-          cashAmount = total;
-        } else if (type === 'mastercard' || s.paymentMethod === 'mastercard') {
-          mastercardAmount = total;
-        } else if (type === 'debt') {
+        const isCard =
+          type === 'mastercard' ||
+          type === 'card' ||
+          s.paymentMethod === 'mastercard' ||
+          s.paymentMethod === 'card' ||
+          String(s.paymentMethod || '').toLowerCase().includes('card') ||
+          String(s.paymentMethod || '').includes('ماستر') ||
+          String(s.paymentMethod || '').includes('مصرف');
+
+        if (type === 'debt') {
           // If invoice is debt, examine any payments recorded
           if (Array.isArray(s.payments) && s.payments.length > 0) {
             let pCash = 0;
             let pCard = 0;
             s.payments.forEach((p) => {
-              const isCard =
+              const isPCard =
                 p.paymentMethod === 'mastercard' ||
+                String(p.paymentMethod || '').toLowerCase().includes('card') ||
                 String(p.paymentMethod || '').includes('ماستر') ||
                 String(p.paymentMethod || '').includes('مصرف');
               const amt = Number(p.amount || 0);
-              if (isCard) pCard += amt;
+              if (isPCard) pCard += amt;
               else pCash += amt;
             });
             cashAmount = pCash;
@@ -187,16 +193,21 @@ export default function ComprehensiveFinancialReport({
             remainingDebtAmount = Math.max(0, total - (pCash + pCard));
           } else {
             const paid = Number(s.paidAmount || 0);
-            const isCard =
+            const isPCard =
               s.paymentMethod === 'mastercard' ||
+              String(s.paymentMethod || '').toLowerCase().includes('card') ||
               String(s.paymentMethod || '').includes('ماستر');
-            if (isCard) mastercardAmount = paid;
+            if (isPCard) mastercardAmount = paid;
             else cashAmount = paid;
             remainingDebtAmount =
               s.remainingDebt !== undefined
                 ? Number(s.remainingDebt)
                 : Math.max(0, total - paid);
           }
+        } else if (isCard) {
+          mastercardAmount = total;
+        } else {
+          cashAmount = total;
         }
 
         return {
@@ -328,13 +339,22 @@ export default function ComprehensiveFinancialReport({
     const netProfit = grossProfit - totalExpenses;
     const netMargin = totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(1) : '0.0';
 
+    const isCardSale = (s) =>
+      s.invoiceType === 'mastercard' ||
+      s.invoiceType === 'card' ||
+      s.paymentMethod === 'mastercard' ||
+      s.paymentMethod === 'card' ||
+      String(s.paymentMethod || '').toLowerCase().includes('card') ||
+      String(s.paymentMethod || '').includes('ماستر') ||
+      String(s.paymentMethod || '').includes('مصرف');
+
     // Direct collections from sales made in this period
     const directCashSales = processedSales
-      .filter((s) => s.invoiceType === 'cash' || (!s.invoiceType && s.paymentMethod !== 'mastercard'))
+      .filter((s) => (s.invoiceType === 'cash' || !s.invoiceType) && !isCardSale(s))
       .reduce((sum, s) => sum + s.totalRevenue, 0);
 
     const directMastercardSales = processedSales
-      .filter((s) => s.invoiceType === 'mastercard' || s.paymentMethod === 'mastercard')
+      .filter((s) => s.invoiceType !== 'debt' && isCardSale(s))
       .reduce((sum, s) => sum + s.totalRevenue, 0);
 
     // Debt invoices created in this period
@@ -342,13 +362,13 @@ export default function ComprehensiveFinancialReport({
       .filter((s) => s.invoiceType === 'debt')
       .reduce((sum, s) => sum + s.remainingDebt, 0);
 
-    // Initial down payments on debt invoices created in this period (if any)
+    // Initial down payments on debt invoices created in this period (only if no payments array)
     const initialDebtDownCash = processedSales
-      .filter((s) => s.invoiceType === 'debt')
+      .filter((s) => s.invoiceType === 'debt' && (!Array.isArray(s.payments) || s.payments.length === 0))
       .reduce((sum, s) => sum + s.cashReceived, 0);
 
     const initialDebtDownMastercard = processedSales
-      .filter((s) => s.invoiceType === 'debt')
+      .filter((s) => s.invoiceType === 'debt' && (!Array.isArray(s.payments) || s.payments.length === 0))
       .reduce((sum, s) => sum + s.mastercardReceived, 0);
 
     // Total actual cash collections during this period:
