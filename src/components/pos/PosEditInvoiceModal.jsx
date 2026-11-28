@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useSales } from '../../hooks/useSales';
 import { useDraftSales } from '../../hooks/useDraftSales';
+import { toDateSafe, formatDateSafe, toTimestampMs } from '../../utils/dateUtils';
 
 export default function PosEditInvoiceModal({
   isOpen,
@@ -18,8 +19,8 @@ export default function PosEditInvoiceModal({
       ...(sales || []).map((s) => ({ ...s, isDraft: false })),
     ];
     return combined.sort((a, b) => {
-      const timeA = a.createdAt?.seconds || (a.createdAt ? new Date(a.createdAt).getTime() : 0);
-      const timeB = b.createdAt?.seconds || (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+      const timeA = toTimestampMs(a.createdAt || a.confirmedAt);
+      const timeB = toTimestampMs(b.createdAt || b.confirmedAt);
       return timeB - timeA;
     });
   }, [sales, drafts]);
@@ -45,15 +46,7 @@ export default function PosEditInvoiceModal({
     onClose();
   };
 
-  const formatDate = (val) => {
-    if (!val) return '—';
-    try {
-      const d = val.toDate ? val.toDate() : new Date(val);
-      return d.toLocaleDateString('ar-IQ', { month: 'short', day: 'numeric', year: 'numeric' });
-    } catch (e) {
-      return '—';
-    }
-  };
+  const formatDate = (val) => formatDateSafe(val);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs select-none" dir="rtl">

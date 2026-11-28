@@ -17,11 +17,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useUI } from '../contexts/UIContext';
 import { deleteConfirmedSale, revertSaleToSuspended } from '../services/salesService';
 import { isExcludedCable } from '../utils/cableFilter';
-
-function toDateSafe(timestamp) {
-  if (!timestamp) return null;
-  return timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-}
+import { toDateSafe, toTimestampMs } from '../utils/dateUtils';
 
 export default function SalesReports({ onOpenDraft }) {
   const { sales, loading, error } = useSales();
@@ -108,10 +104,10 @@ export default function SalesReports({ onOpenDraft }) {
       return true;
     });
 
-    // فرز الفواتير دائماً حسب التاريخ الفعلي الأحدث أولاً
+    // فرز الفواتير دائماً حسب التاريخ الفعلي الأحدث أولاً وبشكل آمن
     return list.sort((a, b) => {
-      const tA = toDateSafe(a.createdAt || a.confirmedAt)?.getTime() || 0;
-      const tB = toDateSafe(b.createdAt || b.confirmedAt)?.getTime() || 0;
+      const tA = toTimestampMs(a.createdAt || a.confirmedAt);
+      const tB = toTimestampMs(b.createdAt || b.confirmedAt);
       if (tB !== tA) return tB - tA;
       return (Number(b.invoiceNumber) || 0) - (Number(a.invoiceNumber) || 0);
     });

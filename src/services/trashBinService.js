@@ -11,7 +11,8 @@ import {
   onSnapshot,
   query,
   orderBy,
-  writeBatch
+  writeBatch,
+  Timestamp
 } from 'firebase/firestore';
 import { db } from '../firebase/config.js';
 import {
@@ -149,6 +150,26 @@ export function subscribeToTrashBin(callback) {
   );
 }
 
+// إعادة بناء أي كائنات Timestamp تم تحويلها إلى كائنات تسلسلية أثناء النقل للسلة
+function restoreTimestamps(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) {
+    return obj.map(restoreTimestamps);
+  }
+  if (
+    typeof obj.seconds === 'number' &&
+    typeof obj.nanoseconds === 'number' &&
+    (Object.keys(obj).length === 2 || Object.keys(obj).length === 3)
+  ) {
+    return new Timestamp(obj.seconds, obj.nanoseconds);
+  }
+  const result = {};
+  for (const [key, value] of Object.entries(obj)) {
+    result[key] = restoreTimestamps(value);
+  }
+  return result;
+}
+
 /**
  * استرجاع عنصر من سلة المحذوفات
  * @param {Object} trashItem - عنصر السلة
@@ -161,7 +182,7 @@ export async function restoreFromTrash(trashItem, restoreMode = 'original', user
   }
 
   const { originalCollection, originalDocId, data, itemType } = trashItem;
-  const rawData = { ...data };
+  const rawData = restoreTimestamps({ ...data });
 
   // إزالة حقول الحذف المؤقتة إن وجدت
   delete rawData.deletedAt;

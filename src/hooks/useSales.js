@@ -3,6 +3,8 @@ import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestor
 import { db } from '../firebase/config';
 import { BACKUP_KEYS, loadLocalBackup, saveLocalBackup, recordLastKnownInvoiceNumber } from '../services/offlineDbHelper';
 
+import { toTimestampMs } from '../utils/dateUtils';
+
 /** Hook يشترك بشكل حي بسجل المبيعات المؤكدة مع دعم كامل للعمل أوفلاين */
 export function useSales() {
   const [sales, setSales] = useState(() => {
@@ -25,10 +27,10 @@ export function useSales() {
       q,
       (snapshot) => {
         const items = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        // فرز الفواتير زمنياً الأحدث أولاً لضمان ظهور فواتير اليوم والعمليات الأخيرة في المقدمة دائماً
+        // فرز الفواتير زمنياً الأحدث أولاً لضمان ظهور فواتير اليوم والعمليات الأخيرة في المقدمة دائماً وبشكل آمن تماماً
         items.sort((a, b) => {
-          const tA = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : (a.createdAt ? new Date(a.createdAt).getTime() : (a.confirmedAt?.toDate ? a.confirmedAt.toDate().getTime() : 0));
-          const tB = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : (b.createdAt ? new Date(b.createdAt).getTime() : (b.confirmedAt?.toDate ? b.confirmedAt.toDate().getTime() : 0));
+          const tA = toTimestampMs(a.createdAt || a.confirmedAt || a.updatedAt);
+          const tB = toTimestampMs(b.createdAt || b.confirmedAt || b.updatedAt);
           if (tB !== tA) return tB - tA;
           return (Number(b.invoiceNumber) || 0) - (Number(a.invoiceNumber) || 0);
         });

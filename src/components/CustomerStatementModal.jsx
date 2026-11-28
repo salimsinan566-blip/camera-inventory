@@ -12,17 +12,7 @@ import InvoiceDocument from './InvoiceDocument';
 import SuspendedStatementModal from './SuspendedStatementModal';
 import defaultLogo from '../assets/logo.png';
 import { getDisplayName } from '../utils/userUtils';
-
-function toDateSafe(timestamp) {
-  if (!timestamp) return null;
-  return timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-}
-
-function formatDateSafe(timestamp) {
-  if (!timestamp) return '—';
-  const date = toDateSafe(timestamp);
-  return date ? date.toLocaleString('ar-IQ') : '—';
-}
+import { toDateSafe, formatDateSafe, toTimestampMs } from '../utils/dateUtils';
 
 export default function CustomerStatementModal({ initialCustomerName = '', onClose }) {
   const { sales, loading: salesLoading } = useSales();

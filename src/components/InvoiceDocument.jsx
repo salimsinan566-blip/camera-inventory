@@ -2,6 +2,8 @@ import React from 'react';
 import defaultLogo from '../assets/logo.png';
 import { getDisplayName } from '../utils/userUtils';
 import { getInvoicePages } from '../utils/invoicePagination';
+import { useProducts } from '../hooks/useProducts';
+import { toDateSafe, formatDateSafe } from '../utils/dateUtils';
 
 function formatDate(timestamp) {
   if (!timestamp) return '';
@@ -18,7 +20,8 @@ export default function InvoiceDocument({
 }) {
   if (!sale) return null;
 
-  const dateLabel = formatDate(sale.createdAt);
+  const { products: storeProducts } = useProducts();
+  const dateLabel = formatDateSafe(sale.createdAt);
   const products = sale.items?.filter(item => !item.isService) || [];
   const services = sale.items?.filter(item => item.isService) || [];
 
@@ -205,7 +208,7 @@ export default function InvoiceDocument({
                     <tr>
                       <th className="py-2.5 px-3 font-bold w-[48%] text-right" style={{ letterSpacing: '0px' }}>الوصف</th>
                       <th className="py-2.5 px-2 font-bold text-center w-[14%]" style={{ letterSpacing: '0px' }}>الكمية</th>
-                      <th className="py-2.5 px-2 font-bold text-right w-[19%]" style={{ letterSpacing: '0px' }}>السعر</th>
+                      <th className="py-2.5 px-2 font-bold text-center w-[19%]" style={{ letterSpacing: '0px', textAlign: 'center' }}>السعر</th>
                       <th className="py-2.5 px-3 font-bold text-left w-[19%]" style={{ letterSpacing: '0px' }}>المبلغ</th>
                     </tr>
                   </thead>
@@ -247,17 +250,23 @@ export default function InvoiceDocument({
                               </span>
                             )}
                           </td>
-                          <td className={`${rowPy} px-2 text-slate-800 font-mono text-right`}>
+                          <td className={`${rowPy} px-2 text-slate-800 font-mono text-center`} style={{ textAlign: 'center' }}>
                             {Number(item.unitPrice || 0) === 0 ? (
                               '0'
-                            ) : item.originalPrice && item.originalPrice > item.unitPrice ? (
-                              <div className="flex flex-col items-end">
-                                <span className="text-[10px] text-slate-400 line-through leading-none">{Number(item.originalPrice).toLocaleString()}</span>
-                                <span className="text-red-600 font-bold leading-none mt-0.5">{Number(item.unitPrice || 0).toLocaleString()}</span>
-                              </div>
-                            ) : (
-                              Number(item.unitPrice || 0).toLocaleString()
-                            )}
+                            ) : (() => {
+                              const unitP = Number(item.unitPrice || 0);
+                              const storeProd = storeProducts?.find(p => p.id === item.productId);
+                              const origP = Number(item.originalPrice) || Number(storeProd?.retailPrice) || 0;
+                              if (origP > unitP) {
+                                return (
+                                  <div className="flex flex-col items-center justify-center text-center mx-auto" style={{ textAlign: 'center', alignItems: 'center', justifyContent: 'center' }}>
+                                    <span className="text-[10px] text-slate-400 line-through leading-none block text-center" style={{ textDecoration: 'line-through', textAlign: 'center' }}>{origP.toLocaleString()}</span>
+                                    <span className="text-red-600 font-bold leading-none mt-0.5 block text-center" style={{ color: '#dc2626', textAlign: 'center' }}>{unitP.toLocaleString()}</span>
+                                  </div>
+                                );
+                              }
+                              return <span className="text-center block" style={{ textAlign: 'center' }}>{unitP.toLocaleString()}</span>;
+                            })()}
                           </td>
                           <td className={`${rowPy} px-3 text-slate-800 font-mono font-bold text-left`}>
                             {Number(item.unitPrice || 0) === 0 ? (

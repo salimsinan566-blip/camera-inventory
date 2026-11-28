@@ -603,12 +603,15 @@ function isPriceLockedOrCustom(item) {
 
   // Load existing invoice into active cart
   const handleLoadInvoiceIntoCart = (invoice) => {
-    const loadedItems = (invoice.items || []).map((it) => ({
-      ...it,
-      cartItemId: it.cartItemId || `loaded_${Date.now()}_${Math.random()}`,
-      originalPrice: Number(it.originalPrice || it.unitPrice || 0),
-      wholesalePrice: Number(it.wholesalePrice || 0),
-    }));
+    const loadedItems = (invoice.items || []).map((it) => {
+      const prod = products?.find(p => p.id === it.productId);
+      return {
+        ...it,
+        cartItemId: it.cartItemId || `loaded_${Date.now()}_${Math.random()}`,
+        originalPrice: Number(it.originalPrice || prod?.retailPrice || it.unitPrice || 0),
+        wholesalePrice: Number(it.wholesalePrice || prod?.wholesalePrice || 0),
+      };
+    });
 
     updateActiveCart({
       name: `فاتورة #${invoice.invoiceNumber || 'معدلة'}`,

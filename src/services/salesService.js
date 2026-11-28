@@ -236,6 +236,7 @@ export async function checkoutSale(cartItems, cashierEmail, orderOptions = {}) {
         cameraType: cartItem.cameraType || '',
         quantity: cartItem.quantity,
         unitPrice: cartItem.unitPrice,
+        originalPrice: Number(cartItem.originalPrice !== undefined ? cartItem.originalPrice : (pData?.retailPrice || cartItem.unitPrice)) || cartItem.unitPrice,
         wholesalePrice: cartItem.wholesalePrice || 0,
         sellMode: cartItem.sellMode || 'unit',
         lineTotal: cartItem.quantity * cartItem.unitPrice,
