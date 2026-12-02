@@ -2,21 +2,31 @@ import { useState, useEffect } from 'react';
 import { subscribeToExpenses } from '../services/expensesService';
 import { BACKUP_KEYS, loadLocalBackup } from '../services/offlineDbHelper';
 
+function dedupeExpenses(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  return list.filter((item) => {
+    if (!item || !item.id || seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+}
+
 export function useExpenses() {
-  const [expenses, setExpenses] = useState(() => loadLocalBackup(BACKUP_KEYS.EXPENSES, []));
+  const [expenses, setExpenses] = useState(() => dedupeExpenses(loadLocalBackup(BACKUP_KEYS.EXPENSES, [])));
   const [loading, setLoading] = useState(() => !(Array.isArray(expenses) && expenses.length > 0));
 
   useEffect(() => {
     const unsub = subscribeToExpenses((list) => {
-      setExpenses(list);
+      setExpenses(dedupeExpenses(list));
       setLoading(false);
     });
 
     const handleOfflineUpdate = (e) => {
       if (e?.detail && Array.isArray(e.detail)) {
-        setExpenses(e.detail);
+        setExpenses(dedupeExpenses(e.detail));
       } else {
-        setExpenses(loadLocalBackup(BACKUP_KEYS.EXPENSES, []));
+        setExpenses(dedupeExpenses(loadLocalBackup(BACKUP_KEYS.EXPENSES, [])));
       }
       setLoading(false);
     };

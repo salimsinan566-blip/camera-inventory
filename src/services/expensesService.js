@@ -75,23 +75,31 @@ export async function addExpense({
   };
 
   let docId = 'offline_exp_' + Date.now();
+  let wroteToFirestore = false;
   try {
     const docRef = await addDoc(collection(db, EXPENSES_COLLECTION), newDocData);
     docId = docRef.id;
+    wroteToFirestore = true;
   } catch (err) {
     console.warn('addExpense offline write queued:', err?.message);
   }
 
-  // تحديث النسخة الاحتياطية محلياً فوراً لدعم الأوفلاين السريع
-  try {
-    const cached = loadLocalBackup(BACKUP_KEYS.EXPENSES, []);
-    const updated = [{ id: docId, ...newDocData }, ...(Array.isArray(cached) ? cached : [])];
-    saveLocalBackup(BACKUP_KEYS.EXPENSES, updated);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('offline_expenses_updated', { detail: updated }));
+  // عند نجاح الكتابة في Firestore يتولى المستمع الفوري onSnapshot تحديث القائمة والنسخة المحلية؛
+  // نحدّث النسخة المحلية يدوياً فقط في حالة فشل الكتابة (أوفلاين كامل)
+  if (!wroteToFirestore) {
+    try {
+      const cached = loadLocalBackup(BACKUP_KEYS.EXPENSES, []);
+      const cachedList = Array.isArray(cached) ? cached : [];
+      if (!cachedList.some((e) => e.id === docId)) {
+        const updated = [{ id: docId, ...newDocData }, ...cachedList];
+        saveLocalBackup(BACKUP_KEYS.EXPENSES, updated);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('offline_expenses_updated', { detail: updated }));
+        }
+      }
+    } catch (cErr) {
+      console.warn('Could not save local backup for expense:', cErr?.message);
     }
-  } catch (cErr) {
-    console.warn('Could not save local backup for expense:', cErr?.message);
   }
 
   return docId;

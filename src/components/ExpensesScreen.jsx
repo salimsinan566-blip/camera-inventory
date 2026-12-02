@@ -268,6 +268,7 @@ export default function ExpensesScreen({ user, onNavigate }) {
 
   const handleSaveExpense = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const numAmount = Number(amount);
     if (!title.trim()) {
       toast('يرجى كتابة أو اختيار نوع المصروف', 'error');
